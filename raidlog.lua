@@ -178,7 +178,8 @@ end
 
 -- The addon can't take a screenshot itself and can't delete files, so each request
 -- overwrites SCREENSHOT_REQUEST_PATH with a new id; the outside tool watches it for changes.
--- runStarted is the unix start time of the raid the request belongs to.
+-- runStarted is the unix start time of the raid the request belongs to; raid_seconds is how
+-- far into the raid the request was made.
 local function requestScreenshot(request, runStarted)
 	local at = now() or "0"
 	requestCount = requestCount + 1
@@ -187,6 +188,8 @@ local function requestScreenshot(request, runStarted)
 	request.time_text = dateText(at)
 	request.raid_started = runStarted
 	request.raid_started_text = dateText(runStarted)
+	-- whole seconds from the raid's start to this request
+	request.raid_seconds = numberToString(math.max(0, secondsBetween(runStarted, at)))
 	api.File:Write(SCREENSHOT_REQUEST_PATH, request)
 end
 
