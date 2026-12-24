@@ -2,6 +2,8 @@
 local api = require("api")
 local raidlog = require("RaidsDB/raidlog")
 local button = require("RaidsDB/button")
+local settings = require("RaidsDB/settings")
+local windows = require("RaidsDB/windows")
 
 local RaidsDB = {
 	name = "RaidsDB",
@@ -30,6 +32,7 @@ end
 local recorders = {
 	{
 		id = "raid",
+		label = "Show raid icon",
 		idle = "record.png",
 		recording = "save.png",
 		log = raidlog.New({
@@ -42,6 +45,7 @@ local recorders = {
 	},
 	{
 		id = "instance",
+		label = "Show instance icon",
 		idle = "party.png",
 		recording = "party_save.png",
 		log = raidlog.New({
@@ -85,6 +89,55 @@ local function scanRegularly(id)
 	end)
 end
 
+-- a switched-off icon stays while its run is recording, or there would be no way to stop it
+local function isVisible(recorder)
+	return settings.IsShown(recorder.id) or recorder.log.IsRecording()
+end
+
+local function updateButton(recorder)
+	runSafe(function()
+		button.SetRecording(recorder.id, recorder.log.IsRecording())
+		button.SetVisible(recorder.id, isVisible(recorder))
+	end)
+end
+
+local function start(recorder, allowOpenWorld)
+	local message, askOpenWorld
+	runSafe(function()
+		local _
+		_, message, askOpenWorld = recorder.log.Start(allowOpenWorld)
+	end)
+	if message ~= nil then
+		say(message)
+	end
+	if askOpenWorld then
+		runSafe(function()
+			windows.OpenWarning(function() start(recorder, true) end)
+		end)
+	else
+		runSafe(windows.CloseWarning)
+	end
+	updateButton(recorder)
+end
+
+-- a checkbox in the settings window was clicked
+local function setShown(id, shown)
+	runSafe(function()
+		settings.SetShown(id, shown)
+	end)
+	for _, recorder in ipairs(recorders) do
+		if recorder.id == id then
+			if not shown and recorder.log.IsRecording() then
+				say("still recording, the " .. id .. " icon hides once you stop and save")
+			end
+			updateButton(recorder)
+		end
+	end
+	if id == "instance" and not shown then
+		runSafe(windows.CloseWarning)
+	end
+end
+
 -- a button was clicked: start a new run, or stop and save the current one
 local function toggle(recorder)
 	local log = recorder.log
@@ -97,18 +150,10 @@ local function toggle(recorder)
 			say(path .. " saved (" .. totals.players .. " players, " .. totals.drops .. " drops, "
 				.. totals.duration .. ")")
 		end
+		updateButton(recorder)
 	else
-		local ok, message
-		runSafe(function()
-			ok, message = log.Start()
-		end)
-		if message ~= nil then
-			say(message)
-		end
+		start(recorder, false)
 	end
-	runSafe(function()
-		button.SetRecording(recorder.id, log.IsRecording())
-	end)
 end
 
 -- Addon initialization
@@ -134,6 +179,7 @@ local function OnLoad()
 				recording = recorder.recording,
 				onClick = function() toggle(recorder) end,
 				status = recorder.log.StatusText,
+				visible = isVisible(recorder),
 			}
 		end
 		button.Create(specs)
@@ -174,9 +220,17 @@ local function OnUnload()
 		RaidsDB.eventWindow = nil
 	end
 	runSafe(button.Free)
+	runSafe(windows.Free)
 end
 
-RaidsDB.OnSettingToggle = nil
+-- the cog in the addon manager
+local function OnSettingToggle()
+	runSafe(function()
+		windows.OpenSettings(recorders, settings.IsShown, setShown)
+	end)
+end
+
+RaidsDB.OnSettingToggle = OnSettingToggle
 
 RaidsDB.OnLoad = OnLoad
 RaidsDB.OnUnload = OnUnload

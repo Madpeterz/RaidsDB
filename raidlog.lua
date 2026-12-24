@@ -308,8 +308,8 @@ end
 --   title        tooltip heading, e.g. "Raid drops"
 --   noun         what a run is called in messages, e.g. "raid"
 --   screenshots  true to write screenshot requests on start, end and every drop
---   instance     true to only start inside an instance, keep its zone_name and zone_group and
---                name the file after it
+--   instance     true to keep the zone_name and zone_group it started in, name the file after the
+--                zone, and only start outside an instance when told to (saved as open_world)
 function raidlog.New(options)
 	local recorder = {}
 	local raid = nil
@@ -536,15 +536,19 @@ function raidlog.New(options)
 	end
 
 	-- Starts a new run. Returns true and a chat message, or false and the reason it didn't start.
-	function recorder.Start()
+	-- An instance recorder outside an instance returns false, nil, true: ask the player, then call
+	-- again with allowOpenWorld.
+	function recorder.Start(allowOpenWorld)
 		if raid ~= nil then
 			return false, "already recording"
 		end
 		local zone = nil
+		local openWorld = false
 		if options.instance then
 			zone = currentZone()
-			if zone == nil or not zone.instance then
-				return false, "you're not in an instance, zone in first and then start recording"
+			openWorld = zone == nil or not zone.instance
+			if openWorld and not allowOpenWorld then
+				return false, nil, true
 			end
 		end
 		loadIgnoredItems()
@@ -561,12 +565,13 @@ function raidlog.New(options)
 			raid.zone_name = zone.name
 			raid.zone_group = zone.group
 		end
+		if openWorld then
+			raid.open_world = true
+		end
 		recorder.ScanMembers()
 		screenshot({ reason = "start" })
-		if zone ~= nil then
-			return true, "new " .. options.noun .. " started in " .. zone.name .. ", logging drops and players"
-		end
-		return true, "new " .. options.noun .. " started, logging drops and players"
+		return true, (openWorld and "open world drop tracking" or ("new " .. options.noun)) .. " started"
+			.. (zone ~= nil and (" in " .. zone.name) or "") .. ", logging drops and players"
 	end
 
 	-- Stops recording and writes the run to options.dir. Returns the file path and the totals.
@@ -615,11 +620,12 @@ function raidlog.New(options)
 	function recorder.StatusText()
 		if raid == nil then
 			if options.instance then
-				return options.title .. ": not recording\nZone into an instance, then click to start"
+				return options.title .. ": not recording\nClick to start a new " .. options.noun
+					.. "\nOutside an instance: open world drop tracking"
 			end
 			return options.title .. ": not recording\nClick to start a new " .. options.noun
 		end
-		local text = options.title .. ": recording"
+		local text = options.title .. ": recording" .. (raid.open_world and " open world" or "")
 		if raid.zone_name ~= nil then
 			text = text .. " " .. tostring(raid.zone_name)
 		end
